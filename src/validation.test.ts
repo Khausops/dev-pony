@@ -20,6 +20,9 @@ describe('демонстрационная заявка', () => {
   it.each(['a@-example.com', 'a@example-.com', 'a@x.-example.com', 'a@x.example-.com'])('отклоняет email с дефисом на границе метки домена %s', (email) => {
     expect(validateApplication({ ...valid, email }).email).toBeTruthy()
   })
+  it.each(['a@x.es', 'a@my-example.com', 'a@x.my-example.es'])('принимает корректную метку домена %s', (email) => {
+    expect(validateApplication({ ...valid, email }).email).toBeUndefined()
+  })
   it.each(['17', '0', '-1', '18.5', 'не знаю', '9007199254740992'])('отклоняет возраст %s', (age) => {
     expect(validateApplication({ ...valid, age }).age).toBeTruthy()
   })
