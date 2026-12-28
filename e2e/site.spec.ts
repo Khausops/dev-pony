@@ -99,7 +99,11 @@ test('пустая заявка показывает ошибку у каждо�
   await expect(form(page).getByRole('status')).toHaveCount(0)
 })
 
-for (const email of ['rosa@example..com', 'rosa@.example.com', 'a@-example.com', 'a@example-.com']) {
+for (const email of [
+  'rosa@example..com', 'rosa@.example.com',
+  'a@-example.com', 'a@example-.com',
+  'a@x.-example.com', 'a@x.example-.com',
+]) {
   test(`некорректный email ${email} не приводит к успеху`, async ({ page }) => {
     await page.goto('/')
     await fillValidForm(page)
@@ -111,6 +115,20 @@ for (const email of ['rosa@example..com', 'rosa@.example.com', 'a@-example.com',
     await expect(form(page).getByRole('status')).toHaveCount(0)
   })
 }
+
+test('исправленный email с дефисом внутри метки домена принимается', async ({ page }) => {
+  await page.goto('/')
+  await fillValidForm(page)
+  await page.locator('#email').fill('a@x.-example.com')
+  await submit(page).click()
+  await expect(page.locator('#email-error')).toBeVisible()
+  await expect(form(page).getByRole('status')).toHaveCount(0)
+  await page.locator('#email').fill('a@x.my-example.es')
+  expect(await page.locator('#email').evaluate(element => (element as HTMLInputElement).validity.valid)).toBe(true)
+  await submit(page).click()
+  await expect(page.locator('#email-error')).toHaveCount(0)
+  await expect(form(page).getByRole('status')).toContainText('Иго-го! Твоя заявка принята!')
+})
 
 test('пустое имя при остальных корректных полях отклоняется', async ({ page }) => {
   await page.goto('/')
