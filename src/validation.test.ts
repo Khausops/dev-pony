@@ -14,7 +14,7 @@ describe('демонстрационная заявка', () => {
     const errors = validateApplication({ name: ' ', email: '', age: '', level: '', comment: '', adult: false, consent: false })
     expect(Object.keys(errors).sort()).toEqual(['adult', 'age', 'consent', 'email', 'level', 'name'])
   })
-  it.each(['invalid', 'a@', '@x.es', 'a b@x.es', 'a@x'])('отклоняет некорректный email %s', (email) => {
+  it.each(['invalid', 'a@', '@x.es', 'a b@x.es', 'a@x', 'rosa@example..com', 'rosa@.example.com', 'rosa@example.com.'])('отклоняет некорректный email %s', (email) => {
     expect(validateApplication({ ...valid, email }).email).toBeTruthy()
   })
   it.each(['17', '0', '-1', '18.5', 'не знаю'])('отклоняет возраст %s', (age) => {

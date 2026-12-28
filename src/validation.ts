@@ -14,7 +14,7 @@ export function validateApplication(values: ApplicationValues): ApplicationError
   const errors: ApplicationErrors = {}
   if (!values.name.trim()) errors.name = 'Укажи имя или псевдоним.'
   if (!values.email.trim()) errors.email = 'Укажи email.'
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) errors.email = 'Проверь формат email.'
+  else if (!/^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]+$/.test(values.email.trim())) errors.email = 'Проверь формат email.'
   if (!values.age.trim()) errors.age = 'Укажи возраст.'
   else if (!/^\d+$/.test(values.age.trim()) || Number(values.age) < 18 || !Number.isSafeInteger(Number(values.age))) {
     errors.age = 'Участвовать могут только совершеннолетние (18+).'

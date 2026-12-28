@@ -6,8 +6,10 @@ describe('состояния формы', () => {
   it('показывает ошибки при пустой отправке и не показывает успех', async () => {
     const wrapper = mount(ApplicationForm)
     await wrapper.find('form').trigger('submit')
-    expect(wrapper.text()).toContain('Укажи имя или псевдоним.')
-    expect(wrapper.text()).toContain('Подтверди, что тебе уже исполнилось 18 лет.')
+    for (const id of ['name', 'email', 'age', 'level', 'adult', 'consent']) {
+      expect(wrapper.find(`#${id}-error`).exists(), id).toBe(true)
+      expect(wrapper.find(`#${id}`).attributes('aria-invalid'), id).toBe('true')
+    }
     expect(wrapper.text()).not.toContain('Иго-го!')
   })
   it('после исправления показывает только локальное подтверждение', async () => {
