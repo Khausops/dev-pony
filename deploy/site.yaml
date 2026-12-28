@@ -1,0 +1,29 @@
+# The site on https://pony.nymio.es. Argo CD (Application dev-pony-page in Khausops/infra-k3s) applies this directory from the branch
+# `release`; its project allows nothing but a Deployment. Service, network policy and namespace are in infra-k3s, platform/dev-pony.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dev-pony, labels: {app: dev-pony}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector: {matchLabels: {app: dev-pony}}
+  template:
+    metadata: {labels: {app: dev-pony}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: site
+          image: ghcr.io/khausops/dev-pony
+          ports: [{containerPort: 8080, name: http}]
+          readinessProbe: {httpGet: {path: /version.json, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /version.json, port: http}, periodSeconds: 30}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 48Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
