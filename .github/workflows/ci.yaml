@@ -1,0 +1,137 @@
+# Checks of the site and, on main, its publication on https://pony.nymio.es. What the checks expect from the code: CLAUDE.md.
+# The image that goes to the cluster is the very one that passed the checks. Its digest goes to the branch `release`, which Argo CD
+# applies (Khausops/infra-k3s, docs/dev-pony.md). A person merges into main, that is the approval of the publication.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  IMAGE: ghcr.io/khausops/dev-pony
+  SHA: ${{ github.sha }}
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      site: ${{ steps.site.outputs.site }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: is there a site to check
+        id: site
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -f package.json ]]; then echo "site=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "site=false" >> "$GITHUB_OUTPUT"
+          # Before the first line of code only the specification, documents and this set-up may change
+          other=$(git diff --name-only "$BASE" HEAD | grep -vE '^(openspec/|docs/|deploy/|\.github/|[^/]*\.md$|\.gitignore$)' || true)
+          if [[ -n "$other" ]]; then echo "::error::code without package.json: ${other//$'\n'/, }"; exit 1; fi
+          echo "::notice::no package.json yet, nothing was built or tested"
+      - uses: actions/setup-node@v4
+        if: steps.site.outputs.site == 'true'
+        with: {node-version: 24, cache: npm}
+      - name: install
+        if: steps.site.outputs.site == 'true'
+        run: npm ci
+      - name: known vulnerabilities
+        if: steps.site.outputs.site == 'true'
+        run: npm audit --audit-level=high
+      - name: lint, unit tests, build
+        if: steps.site.outputs.site == 'true'
+        run: npm run lint && npm test && npm run build
+      - name: end-to-end tests
+        if: steps.site.outputs.site == 'true'
+        run: npx playwright install --with-deps chromium && npm run test:e2e
+      - name: image under the limits of the cluster
+        if: steps.site.outputs.site == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p public && printf '{"commit": "%s"}\n' "$SHA" > public/version.json
+          docker build -t "$IMAGE:${SHA::8}" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          docker run -d --name site --read-only --tmpfs /tmp --user 101 --cap-drop ALL --memory 48m -p 127.0.0.1:8080:8080 "$IMAGE:${SHA::8}"
+          for _ in $(seq 20); do curl -sf -o /dev/null http://127.0.0.1:8080/version.json && break; sleep 0.5; done || true
+          curl -sf http://127.0.0.1:8080/version.json | grep -qF "$SHA" || { echo "::error::/version.json is not the one of this commit"; docker logs site; exit 1; }
+          curl -sf http://127.0.0.1:8080/ | grep -qi '<html' || { echo "::error::/ is not a page"; exit 1; }
+      - name: Lighthouse, 90 and more
+        if: steps.site.outputs.site == 'true'
+        run: |
+          set -euo pipefail
+          # The speed of a shared runner jumps, so the best of three runs counts
+          for i in 1 2 3; do
+            npx --yes lighthouse@13.9.1 http://127.0.0.1:8080/ --quiet --chrome-flags="--headless=new --no-sandbox" \
+              --only-categories=performance,accessibility,best-practices --output=json --output-path="/tmp/lighthouse-$i.json"
+            jq -c '.categories | map_values(.score * 100 | round)' "/tmp/lighthouse-$i.json"
+            if jq -e '[.categories[].score] | min >= 0.9' "/tmp/lighthouse-$i.json" > /dev/null; then exit 0; fi
+          done
+          echo "::error::a Lighthouse score is below 90 in all three runs"; exit 1
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.site.outputs.site == 'true'
+        with: {name: reports, path: "/tmp/lighthouse-*.json\nplaywright-report/\ntest-results/", retention-days: 14, if-no-files-found: ignore}
+      - name: keep the image
+        if: steps.site.outputs.site == 'true' && github.ref == 'refs/heads/main'
+        run: docker save "$IMAGE:${SHA::8}" | gzip > /tmp/image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: steps.site.outputs.site == 'true' && github.ref == 'refs/heads/main'
+        with: {name: image, path: /tmp/image.tar.gz, retention-days: 1}
+
+  publish:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: {group: publish, cancel-in-progress: false}
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/download-artifact@v4
+        if: needs.ci.outputs.site == 'true'
+        with: {name: image, path: /tmp}
+      - name: push the image
+        id: push
+        if: needs.ci.outputs.site == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker load < /tmp/image.tar.gz
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker push "$IMAGE:${SHA::8}"
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${SHA::8}" | sed -n "s#^$IMAGE@##p" | head -1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # The cluster pulls without a login
+          DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "$IMAGE@$digest" > /dev/null || {
+            echo "::error::the package is private: https://github.com/users/Khausops/packages/container/dev-pony/settings -> Change visibility -> Public, then re-run this job"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: tell Argo CD
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if git fetch -q origin release 2>/dev/null; then
+            [[ -n "$DIGEST" ]] || { echo "nothing new to publish"; exit 0; }
+            git worktree add -q -B release /tmp/release FETCH_HEAD
+          else
+            git worktree add -q --orphan -b release /tmp/release
+          fi
+          rm -rf /tmp/release/deploy && cp -r deploy /tmp/release/deploy
+          cd /tmp/release
+          if [[ -n "$DIGEST" ]]; then
+            sed -i "s/^    digest: .*/    digest: $DIGEST/; s/^    count: .*/    count: 1/" deploy/kustomization.yaml
+            grep -qF "$DIGEST" deploy/kustomization.yaml
+          fi
+          git config user.name "dev-pony publish" && git config user.email "actions@users.noreply.github.com"
+          git add -A deploy
+          git diff --cached --quiet || git commit -qm "Publish ${SHA::8}"
+          git push origin HEAD:release
