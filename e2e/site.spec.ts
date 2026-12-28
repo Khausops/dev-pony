@@ -1,0 +1,57 @@
+import { test, expect } from '@playwright/test'
+
+test('главная показывает шесть секций и сведения о демо', async ({ page }) => {
+  await page.goto('/')
+  for (const id of ['hero', 'about', 'reasons', 'recruit', 'join', 'footer']) await expect(page.locator(`#${id}`)).toBeVisible()
+  await expect(page.getByRole('heading', { name: /PONY PLAY VALENCIA/ })).toBeVisible()
+  await expect(page.getByText('Валенсия, пора выходить из стойла!')).toBeVisible()
+  await expect(page.getByText('Вымышленный клуб. Демонстрационный проект. Только для совершеннолетних (18+).')).toBeVisible()
+  await expect(page.locator('#about article')).toHaveCount(3)
+  await expect(page.locator('#reasons li')).toHaveCount(5)
+  await expect(page.getByText(/Заявка никуда не отправляется/)).toBeVisible()
+})
+
+test('навигация ведёт к секции и доступна с клавиатуры', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Вступить в табун' }).click()
+  await expect(page).toHaveURL(/#join$/)
+  await expect(page.locator('#join')).toBeInViewport()
+  await expect(page.locator('#join')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator(':focus')).toBeVisible()
+})
+
+test('ошибки, исправление и успех без сетевой отправки данных', async ({ page }) => {
+  const outgoing: string[] = []
+  page.on('request', request => { if (!['GET', 'HEAD'].includes(request.method())) outgoing.push(request.url()) })
+  await page.goto('/#join')
+  await page.getByRole('button', { name: /Отправить заявку/ }).click()
+  await expect(page.getByText('Укажи имя или псевдоним.')).toBeVisible()
+  await page.getByLabel(/Имя или псевдоним/).fill('Роза')
+  await page.getByLabel('Email', { exact: false }).fill('invalid')
+  await page.getByLabel(/Возраст/).fill('17')
+  await page.getByLabel(/Уровень знакомства/).selectOption('new')
+  await page.getByLabel(/Мне исполнилось/).check()
+  await page.getByRole('button', { name: /Отправить заявку/ }).click()
+  await expect(page.getByText('Проверь формат email.')).toBeVisible()
+  await expect(page.getByText(/Участвовать могут только совершеннолетние/)).toBeVisible()
+  await expect(page.getByText(/Подтверди согласие для демонстрационной формы/)).toBeVisible()
+  await page.getByLabel('Email', { exact: false }).fill('rosa@example.com')
+  await page.getByLabel(/Возраст/).fill('18')
+  await page.getByLabel(/Согласен.*обработку/).check()
+  await page.getByRole('button', { name: /Отправить заявку/ }).click()
+  await expect(page.getByRole('status')).toContainText('Иго-го! Твоя заявка принята! Добро пожаловать в табун!')
+  await expect(page.getByRole('status')).toContainText('Заявка никуда не отправлена')
+  expect(outgoing).toEqual([])
+  const stored = await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])
+  expect(stored).toEqual([0, 0, ''])
+})
+
+test('мобильный экран без горизонтального скролла, уменьшенное движение', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto')
+  for (const id of ['hero', 'about', 'reasons', 'recruit', 'join', 'footer']) await expect(page.locator(`#${id}`)).toBeAttached()
+})
