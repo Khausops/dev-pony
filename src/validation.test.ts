@@ -17,7 +17,10 @@ describe('демонстрационная заявка', () => {
   it.each(['invalid', 'a@', '@x.es', 'a b@x.es', 'a@x', 'rosa@example..com', 'rosa@.example.com', 'rosa@example.com.'])('отклоняет некорректный email %s', (email) => {
     expect(validateApplication({ ...valid, email }).email).toBeTruthy()
   })
-  it.each(['17', '0', '-1', '18.5', 'не знаю'])('отклоняет возраст %s', (age) => {
+  it.each(['a@-example.com', 'a@example-.com', 'a@x.-example.com', 'a@x.example-.com'])('отклоняет email с дефисом на границе метки домена %s', (email) => {
+    expect(validateApplication({ ...valid, email }).email).toBeTruthy()
+  })
+  it.each(['17', '0', '-1', '18.5', 'не знаю', '9007199254740992'])('отклоняет возраст %s', (age) => {
     expect(validateApplication({ ...valid, age }).age).toBeTruthy()
   })
   it('отклоняет отсутствие одного согласия, не показывая успешное состояние', () => {

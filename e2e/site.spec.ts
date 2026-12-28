@@ -20,6 +20,9 @@ test('главная показывает шесть секций и сведе�
   await expect(page.getByText('Вымышленный клуб. Демонстрационный проект. Только для совершеннолетних (18+).')).toBeVisible()
   await expect(page.locator('#about article')).toHaveCount(3)
   await expect(page.locator('#reasons li')).toHaveCount(5)
+  await expect(page.locator('#recruit-title')).toContainText('НАБОР ПОНИ!')
+  await expect(page.locator('#recruit')).toContainText('Ищем новых участников')
+  await expect(page.locator('#footer')).toContainText('Pony Play Valencia © 2026')
   await expect(page.getByText(/Заявка никуда не отправляется/)).toBeVisible()
 })
 
@@ -51,6 +54,22 @@ test('клавиатура проходит ссылки и поля по пор
   await expect(page.locator('#name')).toBeFocused()
 })
 
+for (const [link, target] of [
+  ['.nav-links a[href="#about"]', '#about'],
+  ['.nav-links a[href="#reasons"]', '#reasons'],
+  ['.nav-links a[href="#recruit"]', '#recruit'],
+  ['.recruit a[href="#join"]', '#join'],
+  ['#footer .back-top', '#hero'],
+]) {
+  test(`ссылка ${link} переводит фокус и прокрутку к ${target}`, async ({ page }) => {
+    await page.goto('/')
+    await page.locator(link).click()
+    await expect(page).toHaveURL(new RegExp(`${target}$`))
+    await expect(page.locator(target)).toBeFocused()
+    await expect(page.locator(target)).toBeInViewport()
+  })
+}
+
 test('пустая форма показывает поля, уровни и отдельные согласия', async ({ page }) => {
   await page.goto('/#join')
   for (const id of ['name', 'email', 'age', 'level', 'comment', 'adult', 'consent']) {
@@ -70,7 +89,7 @@ test('пустая форма показывает поля, уровни и о�
 })
 
 test('пустая заявка показывает ошибку у каждого обязательного поля', async ({ page }) => {
-  await page.goto('/#join')
+  await page.goto('/')
   await submit(page).click()
   for (const id of ['name', 'email', 'age', 'level', 'adult', 'consent']) {
     await expect(page.locator(`#${id}-error`)).toBeVisible()
@@ -80,9 +99,9 @@ test('пустая заявка показывает ошибку у каждо�
   await expect(form(page).getByRole('status')).toHaveCount(0)
 })
 
-for (const email of ['rosa@example..com', 'rosa@.example.com']) {
+for (const email of ['rosa@example..com', 'rosa@.example.com', 'a@-example.com', 'a@example-.com']) {
   test(`некорректный email ${email} не приводит к успеху`, async ({ page }) => {
-    await page.goto('/#join')
+    await page.goto('/')
     await fillValidForm(page)
     await page.locator('#email').fill(email)
     expect(await page.locator('#email').evaluate(element => (element as HTMLInputElement).validity.valid)).toBe(false)
@@ -93,8 +112,31 @@ for (const email of ['rosa@example..com', 'rosa@.example.com']) {
   })
 }
 
+test('пустое имя при остальных корректных полях отклоняется', async ({ page }) => {
+  await page.goto('/')
+  await fillValidForm(page)
+  await page.locator('#name').fill('   ')
+  await submit(page).click()
+  await expect(page.locator('#name-error')).toBeVisible()
+  await expect(form(page).getByRole('alert')).toHaveCount(1)
+  await expect(form(page).getByRole('status')).toHaveCount(0)
+})
+
+test('невыбранный уровень при остальных корректных полях отклоняется', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('#name').fill('Роза')
+  await page.locator('#email').fill('rosa@example.com')
+  await page.locator('#age').fill('18')
+  await page.locator('#adult').check()
+  await page.locator('#consent').check()
+  await submit(page).click()
+  await expect(page.locator('#level-error')).toBeVisible()
+  await expect(form(page).getByRole('alert')).toHaveCount(1)
+  await expect(form(page).getByRole('status')).toHaveCount(0)
+})
+
 test('несовершеннолетний возраст отклоняется отдельно', async ({ page }) => {
-  await page.goto('/#join')
+  await page.goto('/')
   await fillValidForm(page)
   await page.locator('#age').fill('17')
   await submit(page).click()
@@ -104,7 +146,7 @@ test('несовершеннолетний возраст отклоняется
 })
 
 test('отсутствие подтверждения 18+ отклоняется при остальных корректных полях', async ({ page }) => {
-  await page.goto('/#join')
+  await page.goto('/')
   await fillValidForm(page)
   await page.locator('#adult').uncheck()
   await submit(page).click()
@@ -114,7 +156,7 @@ test('отсутствие подтверждения 18+ отклоняется
 })
 
 test('отсутствие согласия отклоняется при остальных корректных полях', async ({ page }) => {
-  await page.goto('/#join')
+  await page.goto('/')
   await fillValidForm(page)
   await page.locator('#consent').uncheck()
   await submit(page).click()
@@ -126,7 +168,7 @@ test('отсутствие согласия отклоняется при ост
 test('успех остаётся локальным: никакие запросы не передают введённые данные', async ({ page }) => {
   const outgoing: { method: string, url: string, body: string }[] = []
   page.on('request', request => outgoing.push({ method: request.method(), url: request.url(), body: request.postData() ?? '' }))
-  await page.goto('/#join')
+  await page.goto('/')
   await fillValidForm(page)
   await page.locator('#name').fill('PrivateName472')
   await page.locator('#email').fill('private472@example.com')
@@ -144,6 +186,12 @@ test('успех остаётся локальным: никакие запро�
   expect(stored).toEqual([0, 0, ''])
   await page.locator('#name').fill('Другое имя')
   await expect(form(page).getByRole('status')).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#name')).toHaveValue('')
+  await expect(page.locator('#email')).toHaveValue('')
+  await expect(page.locator('#comment')).toHaveValue('')
+  await expect(form(page).getByRole('status')).toHaveCount(0)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ''])
 })
 
 test('на мобильном экране содержимое секций и форма читаемы без горизонтального скролла', async ({ page }) => {
