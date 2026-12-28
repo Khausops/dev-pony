@@ -1,0 +1,11 @@
+# On main this is a template. The job `publish` copies it to the branch `release` with the digest of the image and one replica.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dev-pony
+resources: [site.yaml]
+replicas:
+  - name: dev-pony
+    count: 0
+images:
+  - name: ghcr.io/khausops/dev-pony
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
