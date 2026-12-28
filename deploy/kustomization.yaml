@@ -5,7 +5,7 @@ namespace: dev-pony
 resources: [site.yaml]
 replicas:
   - name: dev-pony
-    count: 0
+    count: 1
 images:
   - name: ghcr.io/khausops/dev-pony
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    digest: sha256:58bce8df05e93b743234fa6cca089f7a6a26e680a4ba9ee5c87e1ec389253d3d
